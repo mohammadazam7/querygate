@@ -1,0 +1,102 @@
+from pathlib import Path
+
+import pytest
+
+from querygate import Refused, Rule, check
+from querygate.policy_file import PolicyFileError, for_role, load, parse
+
+DOCUMENT = """
+dialect = "postgres"
+max_rows = 500
+deny_columns = ["ssn"]
+
+[roles.analyst]
+allow = ["marts.*"]
+
+[roles.support]
+allow = ["marts.orders", "marts.customers"]
+deny_columns = ["customers.email"]
+max_rows = 50
+dialect = "duckdb"
+"""
+
+
+def test_roles_take_the_defaults_and_may_replace_rows_and_dialect() -> None:
+    roles = parse(DOCUMENT)
+    assert sorted(roles) == ["analyst", "support"]
+    analyst, support = roles["analyst"], roles["support"]
+    assert (analyst.allow, analyst.max_rows, analyst.dialect) == (
+        frozenset({"marts.*"}),
+        500,
+        "postgres",
+    )
+    assert (support.max_rows, support.dialect) == (50, "duckdb")
+    assert support.allow == frozenset({"marts.orders", "marts.customers"})
+
+
+def test_a_role_adds_denied_columns_and_cannot_remove_a_shared_one() -> None:
+    roles = parse(DOCUMENT)
+    assert roles["analyst"].deny_columns == frozenset({"ssn"})
+    assert roles["support"].deny_columns == frozenset({"ssn", "customers.email"})
+    widened = parse(DOCUMENT + '\n[roles.admin]\nallow = ["*.*"]\ndeny_columns = []\n')
+    assert widened["admin"].deny_columns == frozenset({"ssn"})
+
+
+def test_the_loaded_policies_decide_real_queries() -> None:
+    roles = parse(DOCUMENT)
+    assert check("select id from marts.cases", roles["analyst"]).sql.endswith("LIMIT 500")
+    with pytest.raises(Refused) as refused:
+        check("select id from marts.cases", roles["support"])
+    assert refused.value.rule is Rule.TABLE
+    with pytest.raises(Refused) as refused:
+        check("select email from marts.customers", roles["support"])
+    assert refused.value.rule is Rule.COLUMN
+    with pytest.raises(Refused):
+        check("select ssn from marts.customers", roles["analyst"])
+
+
+def test_a_role_must_name_its_own_tables() -> None:
+    with pytest.raises(PolicyFileError, match=r"roles\.intern has no allow list"):
+        parse("[roles.intern]\nmax_rows = 10\n")
+    with pytest.raises(PolicyFileError, match=r"roles\.intern\.allow is empty"):
+        parse("[roles.intern]\nallow = []\n")
+    with pytest.raises(PolicyFileError, match="defines no roles"):
+        parse("max_rows = 10\n")
+
+
+def test_unknown_keys_are_errors_so_a_typo_cannot_weaken_a_policy() -> None:
+    with pytest.raises(PolicyFileError, match=r"unknown key in roles\.a: deny_colums"):
+        parse('[roles.a]\nallow = ["m.*"]\ndeny_colums = ["ssn"]\n')
+    with pytest.raises(PolicyFileError, match="unknown key at the top level: allow"):
+        parse('allow = ["m.*"]\n[roles.a]\nallow = ["m.*"]\n')
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ('[roles.a]\nallow = "marts.*"\n', r"roles\.a\.allow must be a list"),
+        ('[roles.a]\nallow = ["m.*", ""]\n', r"roles\.a\.allow must be a list"),
+        ('[roles.a]\nallow = ["m.*"]\nmax_rows = 0\n', r"roles\.a\.max_rows must be a positive"),
+        ('[roles.a]\nallow = ["m.*"]\nmax_rows = true\n', r"roles\.a\.max_rows must be a positive"),
+        ('max_rows = "many"\n[roles.a]\nallow = ["m.*"]\n', "max_rows must be a positive"),
+        ('dialect = 3\n[roles.a]\nallow = ["m.*"]\n', "dialect must be the name"),
+        ('roles = "all"\n', "defines no roles"),
+        ("[roles\n", "not valid TOML"),
+    ],
+)
+def test_malformed_values_are_refused(text: str, message: str) -> None:
+    with pytest.raises(PolicyFileError, match=message):
+        parse(text)
+
+
+def test_loading_from_disk_and_asking_for_one_role(tmp_path: Path) -> None:
+    path = tmp_path / "policy.toml"
+    path.write_text(DOCUMENT, encoding="utf-8")
+    assert load(path) == parse(DOCUMENT)
+    assert for_role(path, "support").max_rows == 50
+    with pytest.raises(
+        PolicyFileError, match=r"no role 'admin' in .*; it defines analyst, support"
+    ):
+        for_role(path, "admin")
+    with pytest.raises(PolicyFileError, match="cannot read"):
+        load(tmp_path / "missing.toml")

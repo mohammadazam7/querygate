@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `querygate.policy_file`: policies loaded from a TOML file, one per role, with shared
+  defaults. Roles must name their own tables, cannot remove a shared denied column,
+  and unknown keys are errors.
+
 ## [0.1.2] - 2026-11-26
 
 ### Added

@@ -65,6 +65,39 @@ judged on the syntax tree, so comments, casing and spacing do not change the ver
 Every refusal carries a stable rule name and a message written to be handed back to the
 model, which is usually enough for it to fix the query on the next try.
 
+## Policy files
+
+Several agents with different access need their rules somewhere a reviewer can read.
+`querygate.policy_file` loads one policy per role from TOML, which Python parses with
+no extra dependency:
+
+```toml
+dialect = "postgres"
+max_rows = 500
+deny_columns = ["ssn"]
+
+[roles.analyst]
+allow = ["marts.*"]
+
+[roles.support]
+allow = ["marts.orders", "marts.customers"]
+deny_columns = ["customers.email"]
+max_rows = 50
+```
+
+```python
+from querygate import check
+from querygate.policy_file import for_role
+
+checked = check("select id from marts.orders", for_role("policy.toml", "support"))
+```
+
+Three rules keep a file from being weaker than it looks. A role must name its own
+`allow` list, so nothing is readable by omission. A role's `deny_columns` are added to
+the shared ones and cannot remove one. An unknown key is an error, so a misspelt
+`deny_colums` cannot be silently ignored. Asking for a role the file does not define
+is an error too, and never falls back to another role.
+
 ## Install
 
 ```bash
@@ -121,7 +154,7 @@ If you find a query that gets through and should not, that is a security bug: se
 
 - [x] The gate, the policy, the command line and a refusal test corpus
 - [ ] An MCP server, so any agent can be given `run_sql` behind a policy file
-- [ ] Policy files (YAML) with per-role allow lists
+- [x] Policy files with per-role allow lists (TOML, see above)
 - [ ] Function allow lists per dialect instead of one shared block list
 - [ ] Row filters: a mandatory predicate per table, such as a tenant or region
 - [ ] PyPI release
