@@ -92,6 +92,14 @@ from querygate.policy_file import for_role
 checked = check("select id from marts.orders", for_role("policy.toml", "support"))
 ```
 
+`describe(load("policy.toml"))` writes out what each role ends up with once the defaults
+are applied, as a table that can be committed next to the file and diffed in review:
+
+| Role | May read | Never returns | Row limit | Dialect |
+|---|---|---|---|---|
+| analyst | `marts.*` | `ssn` | 500 | postgres |
+| support | `marts.customers`, `marts.orders` | `customers.email`, `ssn` | 50 | postgres |
+
 Three rules keep a file from being weaker than it looks. A role must name its own
 `allow` list, so nothing is readable by omission. A role's `deny_columns` are added to
 the shared ones and cannot remove one. An unknown key is an error, so a misspelt

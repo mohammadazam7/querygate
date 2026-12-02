@@ -122,3 +122,26 @@ def for_role(path: Path | str, role: str) -> Policy:
             f"no role {role!r} in {path}; it defines {', '.join(sorted(policies))}"
         )
     return policies[role]
+
+
+def describe(policies: dict[str, Policy]) -> str:
+    """Who can read what, as a Markdown table with one row per role.
+
+    A policy file is reviewed by reading it, and the effective access of a role is the
+    file's defaults combined with the role's own keys. This writes out that combination,
+    so a reviewer sees what each role ends up with and a change to a shared default shows
+    up in every row it touches. Roles and patterns are sorted, so the output for the
+    same policies is always the same text and can be committed and diffed.
+    """
+    if not policies:
+        raise PolicyFileError("there are no roles to describe")
+    lines = [
+        "| Role | May read | Never returns | Row limit | Dialect |",
+        "|---|---|---|---|---|",
+    ]
+    for name in sorted(policies):
+        policy = policies[name]
+        tables = ", ".join(f"`{pattern}`" for pattern in sorted(policy.allow))
+        denied = ", ".join(f"`{column}`" for column in sorted(policy.deny_columns)) or "nothing"
+        lines.append(f"| {name} | {tables} | {denied} | {policy.max_rows:,} | {policy.dialect} |")
+    return "\n".join(lines) + "\n"

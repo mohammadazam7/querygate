@@ -100,3 +100,31 @@ def test_loading_from_disk_and_asking_for_one_role(tmp_path: Path) -> None:
         for_role(path, "admin")
     with pytest.raises(PolicyFileError, match="cannot read"):
         load(tmp_path / "missing.toml")
+
+
+def test_the_access_table_shows_what_each_role_ends_up_with() -> None:
+    from querygate.policy_file import describe
+
+    text = describe(parse(DOCUMENT))
+    assert text.splitlines() == [
+        "| Role | May read | Never returns | Row limit | Dialect |",
+        "|---|---|---|---|---|",
+        "| analyst | `marts.*` | `ssn` | 500 | postgres |",
+        "| support | `marts.customers`, `marts.orders` | `customers.email`, `ssn` | 50 | duckdb |",
+    ]
+
+
+def test_the_access_table_is_stable_and_reflects_a_changed_default() -> None:
+    from querygate.policy_file import describe
+
+    reordered = DOCUMENT.replace(
+        'allow = ["marts.orders", "marts.customers"]', 'allow = ["marts.customers", "marts.orders"]'
+    )
+    assert describe(parse(reordered)) == describe(parse(DOCUMENT))
+    looser = describe(parse(DOCUMENT.replace('deny_columns = ["ssn"]', "deny_columns = []")))
+    assert "| analyst | `marts.*` | nothing | 500 | postgres |" in looser
+    assert "`customers.email` | 50" in looser  # the role's own rule is still there
+    big = describe(parse(DOCUMENT.replace("max_rows = 500", "max_rows = 250000")))
+    assert "| 250,000 |" in big
+    with pytest.raises(PolicyFileError, match="no roles to describe"):
+        describe({})
