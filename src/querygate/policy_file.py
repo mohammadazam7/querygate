@@ -145,3 +145,48 @@ def describe(policies: dict[str, Policy]) -> str:
         denied = ", ".join(f"`{column}`" for column in sorted(policy.deny_columns)) or "nothing"
         lines.append(f"| {name} | {tables} | {denied} | {policy.max_rows:,} | {policy.dialect} |")
     return "\n".join(lines) + "\n"
+
+
+def changes(before: dict[str, Policy], after: dict[str, Policy]) -> list[str]:
+    """What a change to a policy file does to each role, one line per difference.
+
+    Every line starts with ``wider`` or ``narrower``, so a reviewer sees at once which
+    edits give access and which take it away, including edits to a shared default that
+    never mention the role. Lines are sorted by role, with ``wider`` first within a role,
+    and an unchanged file gives an empty list. A changed dialect is reported as ``changed``:
+    it alters how queries are read, not how much can be read.
+    """
+    lines: list[str] = []
+    for name in sorted({*before, *after}):
+        old, new = before.get(name), after.get(name)
+        if old is None and new is not None:
+            lines.append(f"wider: role {name} is new and may read {_listed(new.allow)}")
+            continue
+        if new is None or old is None:
+            lines.append(f"narrower: role {name} is removed")
+            continue
+        wider: list[str] = []
+        narrower: list[str] = []
+        if new.allow - old.allow:
+            wider.append(f"{name} may now read {_listed(new.allow - old.allow)}")
+        if old.allow - new.allow:
+            narrower.append(f"{name} may no longer read {_listed(old.allow - new.allow)}")
+        if old.deny_columns - new.deny_columns:
+            wider.append(
+                f"{name} may now be returned {_listed(old.deny_columns - new.deny_columns)}"
+            )
+        if new.deny_columns - old.deny_columns:
+            narrower.append(
+                f"{name} is no longer returned {_listed(new.deny_columns - old.deny_columns)}"
+            )
+        if new.max_rows != old.max_rows:
+            target = wider if new.max_rows > old.max_rows else narrower
+            target.append(f"{name} row limit {old.max_rows:,} to {new.max_rows:,}")
+        lines += [f"wider: {line}" for line in wider] + [f"narrower: {line}" for line in narrower]
+        if new.dialect != old.dialect:
+            lines.append(f"changed: {name} dialect {old.dialect} to {new.dialect}")
+    return lines
+
+
+def _listed(values: frozenset[str]) -> str:
+    return ", ".join(sorted(values))

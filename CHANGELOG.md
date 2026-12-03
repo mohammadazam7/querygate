@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `policy_file.changes`: what an edit to a policy file does to each role, each line
+  labelled wider or narrower.
 - `policy_file.describe`: the effective access of every role as a Markdown table.
 - `querygate.policy_file`: policies loaded from a TOML file, one per role, with shared
   defaults. Roles must name their own tables, cannot remove a shared denied column,

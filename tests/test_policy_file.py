@@ -128,3 +128,52 @@ def test_the_access_table_is_stable_and_reflects_a_changed_default() -> None:
     assert "| 250,000 |" in big
     with pytest.raises(PolicyFileError, match="no roles to describe"):
         describe({})
+
+
+def test_changes_label_every_difference_as_wider_or_narrower() -> None:
+    from querygate.policy_file import changes
+
+    before = parse(DOCUMENT)
+    assert changes(before, parse(DOCUMENT)) == []
+    edited = (
+        DOCUMENT.replace(
+            'allow = ["marts.orders", "marts.customers"]',
+            'allow = ["marts.orders", "marts.payments"]',
+        )
+        .replace("max_rows = 50\n", "max_rows = 5000\n")
+        .replace('deny_columns = ["customers.email"]', 'deny_columns = ["customers.phone"]')
+    )
+    assert changes(before, parse(edited)) == [
+        "wider: support may now read marts.payments",
+        "wider: support may now be returned customers.email",
+        "wider: support row limit 50 to 5,000",
+        "narrower: support may no longer read marts.customers",
+        "narrower: support is no longer returned customers.phone",
+    ]
+
+
+def test_a_changed_default_shows_up_under_every_role_it_touches() -> None:
+    from querygate.policy_file import changes
+
+    loosened = DOCUMENT.replace('deny_columns = ["ssn"]', "deny_columns = []").replace(
+        "max_rows = 500\n", "max_rows = 100\n"
+    )
+    assert changes(parse(DOCUMENT), parse(loosened)) == [
+        "wider: analyst may now be returned ssn",
+        "narrower: analyst row limit 500 to 100",
+        "wider: support may now be returned ssn",  # its own row limit of 50 is untouched
+    ]
+
+
+def test_new_and_removed_roles_and_a_changed_dialect() -> None:
+    from querygate.policy_file import changes
+
+    grown = DOCUMENT + '\n[roles.finance]\nallow = ["marts.payments", "marts.orders"]\n'
+    assert changes(parse(DOCUMENT), parse(grown)) == [
+        "wider: role finance is new and may read marts.orders, marts.payments"
+    ]
+    assert changes(parse(grown), parse(DOCUMENT)) == ["narrower: role finance is removed"]
+    moved = DOCUMENT.replace('dialect = "postgres"', 'dialect = "snowflake"')
+    assert changes(parse(DOCUMENT), parse(moved)) == [
+        "changed: analyst dialect postgres to snowflake"
+    ]

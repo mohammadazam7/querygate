@@ -100,6 +100,18 @@ are applied, as a table that can be committed next to the file and diffed in rev
 | analyst | `marts.*` | `ssn` | 500 | postgres |
 | support | `marts.customers`, `marts.orders` | `customers.email`, `ssn` | 50 | postgres |
 
+`changes(load("old.toml"), load("new.toml"))` says what an edit does to each role, one
+line per difference, each starting with `wider` or `narrower`:
+
+```text
+wider: support may now read marts.payments
+wider: support row limit 50 to 5,000
+narrower: support may no longer read marts.customers
+```
+
+An edit to a shared default is listed under every role it reaches, which is the case a
+reviewer reading the file's own diff is most likely to miss.
+
 Three rules keep a file from being weaker than it looks. A role must name its own
 `allow` list, so nothing is readable by omission. A role's `deny_columns` are added to
 the shared ones and cannot remove one. An unknown key is an error, so a misspelt
