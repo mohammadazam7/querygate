@@ -177,3 +177,21 @@ def test_new_and_removed_roles_and_a_changed_dialect() -> None:
     assert changes(parse(DOCUMENT), parse(moved)) == [
         "changed: analyst dialect postgres to snowflake"
     ]
+
+
+def test_who_can_run_a_query_and_why_the_others_cannot() -> None:
+    from querygate.policy_file import who_can_run
+
+    roles = parse(DOCUMENT)
+    orders = who_can_run("select id from marts.orders", roles)
+    assert orders == {"analyst": "allowed", "support": "allowed"}
+    cases = who_can_run("select id from marts.cases", roles)
+    assert cases["analyst"] == "allowed"
+    assert cases["support"].startswith("refused (table): ")
+    email = who_can_run("select email from marts.customers", roles)
+    assert email["analyst"] == "allowed" and email["support"].startswith("refused (column): ")
+    ssn = who_can_run("select ssn from marts.customers", roles)
+    assert all(answer.startswith("refused (column): ") for answer in ssn.values())
+    broken = who_can_run("delete from marts.orders", roles)
+    assert all(answer.startswith("refused (") for answer in broken.values())
+    assert who_can_run("select 1", {}) == {}

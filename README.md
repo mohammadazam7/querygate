@@ -112,6 +112,13 @@ narrower: support may no longer read marts.customers
 An edit to a shared default is listed under every role it reaches, which is the case a
 reviewer reading the file's own diff is most likely to miss.
 
+`who_can_run(sql, load("policy.toml"))` answers the reviewer's other question, which
+roles a given query (a saved report, a dashboard tile) would work for:
+
+```python
+{"analyst": "allowed", "support": "refused (table): ..."}
+```
+
 Three rules keep a file from being weaker than it looks. A role must name its own
 `allow` list, so nothing is readable by omission. A role's `deny_columns` are added to
 the shared ones and cannot remove one. An unknown key is an error, so a misspelt
