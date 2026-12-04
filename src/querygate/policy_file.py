@@ -190,3 +190,23 @@ def changes(before: dict[str, Policy], after: dict[str, Policy]) -> list[str]:
 
 def _listed(values: frozenset[str]) -> str:
     return ", ".join(sorted(values))
+
+
+def who_can_run(sql: str, policies: dict[str, Policy]) -> dict[str, str]:
+    """For each role, whether ``sql`` would be allowed and, if not, why.
+
+    The answer for a role is ``"allowed"`` or the reason the gate gives when it refuses.
+    This answers the reviewer's other question: not what a role may do, but which roles
+    a particular query, a saved report or a dashboard tile, would work for.
+    """
+    from querygate.gate import Refused, check
+
+    answers: dict[str, str] = {}
+    for name in sorted(policies):
+        try:
+            check(sql, policies[name])
+        except Refused as refused:
+            answers[name] = f"refused ({refused.rule.value}): {refused}"
+        else:
+            answers[name] = "allowed"
+    return answers

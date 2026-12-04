@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `policy_file.who_can_run`: for each role, whether a query would be allowed and, if not,
+  which check refuses it.
 - `policy_file.changes`: what an edit to a policy file does to each role, each line
   labelled wider or narrower.
 - `policy_file.describe`: the effective access of every role as a Markdown table.
