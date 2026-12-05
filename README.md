@@ -119,6 +119,18 @@ roles a given query (a saved report, a dashboard tile) would work for:
 {"analyst": "allowed", "support": "refused (table): ..."}
 ```
 
+`access_matrix({"orders tile": sql1, "case report": sql2}, roles)` runs that check over
+every saved query at once and returns a Markdown table, one row per query and one column
+per role. Run it before and after a policy edit and diff the two: a report that stops
+working for a role is one changed cell.
+
+```text
+| Query | analyst | support |
+|---|---|---|
+| case report | yes | no (table) |
+| orders tile | yes | yes |
+```
+
 Three rules keep a file from being weaker than it looks. A role must name its own
 `allow` list, so nothing is readable by omission. A role's `deny_columns` are added to
 the shared ones and cannot remove one. An unknown key is an error, so a misspelt

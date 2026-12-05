@@ -210,3 +210,33 @@ def who_can_run(sql: str, policies: dict[str, Policy]) -> dict[str, str]:
         else:
             answers[name] = "allowed"
     return answers
+
+
+def access_matrix(queries: dict[str, str], policies: dict[str, Policy]) -> str:
+    """Which roles each saved query works for, as a Markdown table.
+
+    ``queries`` maps a name (a report, a dashboard tile) to its SQL. Each row is a query
+    and each column a role; a cell is ``yes`` or the rule that refuses it, such as
+    ``no (column)``. A reviewer checking a policy change can run this over every saved
+    query before and after the edit and diff the two tables: a report that stops
+    working for a role shows up as one changed cell.
+    """
+    if not policies:
+        raise PolicyFileError("there are no roles to check against")
+    if not queries:
+        raise PolicyFileError("there are no queries to check")
+    roles = sorted(policies)
+    lines = [
+        "| Query | " + " | ".join(roles) + " |",
+        "|---" * (len(roles) + 1) + "|",
+    ]
+    for name in sorted(queries):
+        answers = who_can_run(queries[name], policies)
+        cells = []
+        for role in roles:
+            answer = answers[role]
+            cells.append(
+                "yes" if answer == "allowed" else "no " + answer[len("refused ") :].split(":")[0]
+            )
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
