@@ -122,7 +122,10 @@ roles a given query (a saved report, a dashboard tile) would work for:
 `access_matrix({"orders tile": sql1, "case report": sql2}, roles)` runs that check over
 every saved query at once and returns a Markdown table, one row per query and one column
 per role. Run it before and after a policy edit and diff the two: a report that stops
-working for a role is one changed cell.
+working for a role is one changed cell. `access_changes(queries, before, after)` does the
+diff itself and returns one line per changed cell, such as
+`orders tile: support can now run it`; an empty list means the edit changes nothing for
+those queries.
 
 ```text
 | Query | analyst | support |

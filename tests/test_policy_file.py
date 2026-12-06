@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from querygate import Refused, Rule, check
-from querygate.policy_file import PolicyFileError, for_role, load, parse
+from querygate.policy_file import PolicyFileError, for_role, load, parse, who_can_run
 
 DOCUMENT = """
 dialect = "postgres"
@@ -225,3 +225,24 @@ def test_the_access_matrix_needs_queries_and_roles() -> None:
         access_matrix({}, parse(DOCUMENT))
     with pytest.raises(PolicyFileError, match="no roles"):
         access_matrix({"q": "select 1"}, {})
+
+
+def test_access_changes_lists_only_the_cells_a_policy_edit_moves() -> None:
+    from querygate.policy_file import access_changes
+
+    before = parse(DOCUMENT)
+    queries = {
+        "orders tile": "select id from marts.orders",
+        "case report": "select id from marts.cases",
+    }
+    assert access_changes(queries, before, before) == []
+    without_support = {role: p for role, p in before.items() if role != "support"}
+    assert access_changes(queries, before, without_support) == [
+        "case report: support no such role",
+        "orders tile: support loses it, no such role",
+    ]
+    refused = who_can_run(queries["case report"], before)["support"]
+    assert access_changes(queries, without_support, before) == [
+        f"case report: support added, {refused}",
+        "orders tile: support can now run it",
+    ]

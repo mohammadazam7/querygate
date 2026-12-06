@@ -240,3 +240,34 @@ def access_matrix(queries: dict[str, str], policies: dict[str, Policy]) -> str:
             )
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
+
+
+def access_changes(
+    queries: dict[str, str], before: dict[str, Policy], after: dict[str, Policy]
+) -> list[str]:
+    """What a policy edit changes for each saved query and role, one line per change.
+
+    The same check as ``access_matrix``, run on the policies before and after the edit,
+    reporting only the cells that differ: a role that loses a query it could run, a role
+    that gains one, and roles added or removed. An empty list means the edit changes
+    nothing for these queries.
+    """
+    if not queries:
+        raise PolicyFileError("there are no queries to check")
+    changes = []
+    for name in sorted(queries):
+        old = who_can_run(queries[name], before) if before else {}
+        new = who_can_run(queries[name], after) if after else {}
+        for role in sorted(old.keys() | new.keys()):
+            was, now = old.get(role, "no such role"), new.get(role, "no such role")
+            if was == now:
+                continue
+            if now == "allowed":
+                changes.append(f"{name}: {role} can now run it")
+            elif was == "allowed":
+                changes.append(f"{name}: {role} loses it, {now}")
+            elif (was == "no such role") != (now == "no such role"):
+                changes.append(
+                    f"{name}: {role} {now if now == 'no such role' else 'added, ' + now}"
+                )
+    return changes
