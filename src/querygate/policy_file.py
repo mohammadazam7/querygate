@@ -210,3 +210,64 @@ def who_can_run(sql: str, policies: dict[str, Policy]) -> dict[str, str]:
         else:
             answers[name] = "allowed"
     return answers
+
+
+def access_matrix(queries: dict[str, str], policies: dict[str, Policy]) -> str:
+    """Which roles each saved query works for, as a Markdown table.
+
+    ``queries`` maps a name (a report, a dashboard tile) to its SQL. Each row is a query
+    and each column a role; a cell is ``yes`` or the rule that refuses it, such as
+    ``no (column)``. A reviewer checking a policy change can run this over every saved
+    query before and after the edit and diff the two tables: a report that stops
+    working for a role shows up as one changed cell.
+    """
+    if not policies:
+        raise PolicyFileError("there are no roles to check against")
+    if not queries:
+        raise PolicyFileError("there are no queries to check")
+    roles = sorted(policies)
+    lines = [
+        "| Query | " + " | ".join(roles) + " |",
+        "|---" * (len(roles) + 1) + "|",
+    ]
+    for name in sorted(queries):
+        answers = who_can_run(queries[name], policies)
+        cells = []
+        for role in roles:
+            answer = answers[role]
+            cells.append(
+                "yes" if answer == "allowed" else "no " + answer[len("refused ") :].split(":")[0]
+            )
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def access_changes(
+    queries: dict[str, str], before: dict[str, Policy], after: dict[str, Policy]
+) -> list[str]:
+    """What a policy edit changes for each saved query and role, one line per change.
+
+    The same check as ``access_matrix``, run on the policies before and after the edit,
+    reporting only the cells that differ: a role that loses a query it could run, a role
+    that gains one, and roles added or removed. An empty list means the edit changes
+    nothing for these queries.
+    """
+    if not queries:
+        raise PolicyFileError("there are no queries to check")
+    changes = []
+    for name in sorted(queries):
+        old = who_can_run(queries[name], before) if before else {}
+        new = who_can_run(queries[name], after) if after else {}
+        for role in sorted(old.keys() | new.keys()):
+            was, now = old.get(role, "no such role"), new.get(role, "no such role")
+            if was == now:
+                continue
+            if now == "allowed":
+                changes.append(f"{name}: {role} can now run it")
+            elif was == "allowed":
+                changes.append(f"{name}: {role} loses it, {now}")
+            elif (was == "no such role") != (now == "no such role"):
+                changes.append(
+                    f"{name}: {role} {now if now == 'no such role' else 'added, ' + now}"
+                )
+    return changes

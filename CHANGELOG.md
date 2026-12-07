@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `policy_file.access_changes`: one line per saved query and role that a policy edit
+  changes.
+- `policy_file.access_matrix`: which roles each saved query works for, as a Markdown
+  table that can be diffed before and after a policy edit.
 - `policy_file.who_can_run`: for each role, whether a query would be allowed and, if not,
   which check refuses it.
 - `policy_file.changes`: what an edit to a policy file does to each role, each line
