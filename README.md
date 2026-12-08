@@ -125,7 +125,9 @@ per role. Run it before and after a policy edit and diff the two: a report that 
 working for a role is one changed cell. `access_changes(queries, before, after)` does the
 diff itself and returns one line per changed cell, such as
 `orders tile: support can now run it`; an empty list means the edit changes nothing for
-those queries.
+those queries. `load_queries("reports/")` reads the saved queries from a folder of
+`.sql` files, one query per file, named by its path without the suffix
+(`finance/margin`), sub-folders included.
 
 ```text
 | Query | analyst | support |
