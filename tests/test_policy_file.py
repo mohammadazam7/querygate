@@ -262,10 +262,10 @@ def test_saved_queries_load_from_a_folder_of_sql_files(tmp_path: Path) -> None:
     }
     assert "| finance/cases | yes | no (table) |" in access_matrix(queries, parse(DOCUMENT))
     (tmp_path / "blank.sql").write_text("  \n")
-    with pytest.raises(PolicyFileError, match="blank.sql is empty"):
+    with pytest.raises(PolicyFileError, match=r"blank\.sql is empty"):
         load_queries(tmp_path)
     with pytest.raises(PolicyFileError, match="not a folder"):
         load_queries(tmp_path / "missing")
     (tmp_path / "empty").mkdir()
-    with pytest.raises(PolicyFileError, match="no .sql files"):
+    with pytest.raises(PolicyFileError, match=r"no \.sql files"):
         load_queries(tmp_path / "empty")
