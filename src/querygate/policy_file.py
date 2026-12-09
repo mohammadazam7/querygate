@@ -271,3 +271,27 @@ def access_changes(
                     f"{name}: {role} {now if now == 'no such role' else 'added, ' + now}"
                 )
     return changes
+
+
+def load_queries(folder: Path | str) -> dict[str, str]:
+    """Saved queries from a folder of ``.sql`` files, by file name without the suffix.
+
+    This is the usual shape of a dashboard's or a report repository's queries, and the
+    input ``access_matrix`` and ``access_changes`` expect. Sub-folders are read too and
+    the name keeps the path below ``folder`` (``finance/margin``), so two files with the
+    same name in different folders stay apart. Empty files are refused, since an empty
+    query would be checked as allowed.
+    """
+    root = Path(folder)
+    if not root.is_dir():
+        raise PolicyFileError(f"{root} is not a folder")
+    queries = {}
+    for path in sorted(root.rglob("*.sql")):
+        text = path.read_text(encoding="utf-8").strip()
+        name = path.relative_to(root).with_suffix("").as_posix()
+        if not text:
+            raise PolicyFileError(f"{name}.sql is empty")
+        queries[name] = text
+    if not queries:
+        raise PolicyFileError(f"no .sql files in {root}")
+    return queries

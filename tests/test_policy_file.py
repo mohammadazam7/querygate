@@ -246,3 +246,26 @@ def test_access_changes_lists_only_the_cells_a_policy_edit_moves() -> None:
         f"case report: support added, {refused}",
         "orders tile: support can now run it",
     ]
+
+
+def test_saved_queries_load_from_a_folder_of_sql_files(tmp_path: Path) -> None:
+    from querygate.policy_file import access_matrix, load_queries
+
+    (tmp_path / "finance").mkdir()
+    (tmp_path / "orders tile.sql").write_text("select id from marts.orders\n")
+    (tmp_path / "finance" / "cases.sql").write_text("select id from marts.cases")
+    (tmp_path / "notes.txt").write_text("not a query")
+    queries = load_queries(tmp_path)
+    assert queries == {
+        "finance/cases": "select id from marts.cases",
+        "orders tile": "select id from marts.orders",
+    }
+    assert "| finance/cases | yes | no (table) |" in access_matrix(queries, parse(DOCUMENT))
+    (tmp_path / "blank.sql").write_text("  \n")
+    with pytest.raises(PolicyFileError, match=r"blank\.sql is empty"):
+        load_queries(tmp_path)
+    with pytest.raises(PolicyFileError, match="not a folder"):
+        load_queries(tmp_path / "missing")
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(PolicyFileError, match=r"no \.sql files"):
+        load_queries(tmp_path / "empty")
