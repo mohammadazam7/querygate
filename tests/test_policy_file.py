@@ -269,3 +269,25 @@ def test_saved_queries_load_from_a_folder_of_sql_files(tmp_path: Path) -> None:
     (tmp_path / "empty").mkdir()
     with pytest.raises(PolicyFileError, match=r"no \.sql files"):
         load_queries(tmp_path / "empty")
+
+
+def test_the_access_csv_has_one_row_per_query_and_role() -> None:
+    import csv
+    import io
+
+    from querygate.policy_file import access_csv
+
+    text = access_csv(
+        {"orders tile": "select id from marts.orders", "case report": "select id from marts.cases"},
+        parse(DOCUMENT),
+    )
+    rows = list(csv.DictReader(io.StringIO(text)))
+    assert [(r["query"], r["role"], r["allowed"]) for r in rows] == [
+        ("case report", "analyst", "true"),
+        ("case report", "support", "false"),
+        ("orders tile", "analyst", "true"),
+        ("orders tile", "support", "true"),
+    ]
+    assert rows[1]["reason"].startswith("refused (table)") and rows[0]["reason"] == ""
+    with pytest.raises(PolicyFileError, match="no queries"):
+        access_csv({}, parse(DOCUMENT))
