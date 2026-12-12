@@ -128,6 +128,9 @@ diff itself and returns one line per changed cell, such as
 those queries. `load_queries("reports/")` reads the saved queries from a folder of
 `.sql` files, one query per file, named by its path without the suffix
 (`finance/margin`), sub-folders included.
+`access_csv(queries, roles)` gives the same check as CSV in long form, one row per
+query and role with `allowed` and the refusal `reason`, for a spreadsheet or a data
+catalogue.
 
 ```text
 | Query | analyst | support |
