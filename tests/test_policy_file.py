@@ -269,3 +269,14 @@ def test_saved_queries_load_from_a_folder_of_sql_files(tmp_path: Path) -> None:
     (tmp_path / "empty").mkdir()
     with pytest.raises(PolicyFileError, match=r"no \.sql files"):
         load_queries(tmp_path / "empty")
+
+
+def test_the_policy_review_example_lists_both_changes(capsys: pytest.CaptureFixture[str]) -> None:
+    import runpy
+
+    script = Path(__file__).parents[1] / "examples" / "policy-review" / "review.py"
+    runpy.run_path(str(script), run_name="__main__")
+    assert capsys.readouterr().out.splitlines() == [
+        "customer_emails: analyst loses it, refused (column): column email may not be read",
+        "open_cases: support can now run it",
+    ]

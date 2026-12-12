@@ -128,6 +128,9 @@ diff itself and returns one line per changed cell, such as
 those queries. `load_queries("reports/")` reads the saved queries from a folder of
 `.sql` files, one query per file, named by its path without the suffix
 (`finance/margin`), sub-folders included.
+`examples/policy-review/review.py` puts these together on three saved reports and a
+policy edit that gives support the cases table and takes customer emails away from
+analysts; it prints exactly those two changes.
 
 ```text
 | Query | analyst | support |
