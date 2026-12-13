@@ -31,6 +31,8 @@ looks stricter than it is.
 
 from __future__ import annotations
 
+import csv
+import io
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -240,6 +242,29 @@ def access_matrix(queries: dict[str, str], policies: dict[str, Policy]) -> str:
             )
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
+
+
+def access_csv(queries: dict[str, str], policies: dict[str, Policy]) -> str:
+    """The access matrix as CSV, for a spreadsheet or a data catalogue.
+
+    One row per query and role, with the columns ``query``, ``role``, ``allowed``
+    (``true`` or ``false``) and ``reason`` (empty when allowed, otherwise the rule and
+    message from ``who_can_run``). Long form keeps it easy to filter and pivot.
+    """
+    if not policies:
+        raise PolicyFileError("there are no roles to check against")
+    if not queries:
+        raise PolicyFileError("there are no queries to check")
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["query", "role", "allowed", "reason"])
+    for name in sorted(queries):
+        answers = who_can_run(queries[name], policies)
+        for role in sorted(policies):
+            answer = answers[role]
+            allowed = answer == "allowed"
+            writer.writerow([name, role, "true" if allowed else "false", "" if allowed else answer])
+    return out.getvalue()
 
 
 def access_changes(
