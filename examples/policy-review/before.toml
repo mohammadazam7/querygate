@@ -1,0 +1,11 @@
+dialect = "postgres"
+max_rows = 500
+deny_columns = ["ssn"]
+
+[roles.analyst]
+allow = ["marts.*"]
+
+[roles.support]
+allow = ["marts.orders", "marts.customers"]
+deny_columns = ["customers.email"]
+max_rows = 50
