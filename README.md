@@ -184,6 +184,23 @@ def run_sql(sql: str) -> str:
     return format_rows(connection.execute(safe.sql).fetchall())
 ```
 
+## Row filters
+
+A row filter is a condition every read of a table must meet, such as a tenant or a
+region. querygate replaces the table with a filtered subquery, so joins, CTEs and both
+sides of a UNION all see only the allowed rows:
+
+```python
+policy = Policy.of(["marts.*"], row_filters={"marts.cases": "region = 'east'"})
+check("SELECT c.id FROM marts.cases c JOIN marts.teams t ON c.team = t.id", policy).sql
+# SELECT c.id FROM (SELECT * FROM marts.cases WHERE region = 'east') AS c
+#   JOIN marts.teams AS t ON c.team = t.id LIMIT 1000
+```
+
+The subquery keeps the query's alias, or the table name when there is none, so column
+references like `c.id` and `cases.id` still work. A reference written with the schema,
+such as `marts.cases.id`, does not; use the table name or an alias.
+
 ## What it is not
 
 - **Not a replacement for database permissions.** Connect with a read-only role that can
@@ -206,7 +223,7 @@ If you find a query that gets through and should not, that is a security bug: se
 - [ ] An MCP server, so any agent can be given `run_sql` behind a policy file
 - [x] Policy files with per-role allow lists (TOML, see above)
 - [ ] Function allow lists per dialect instead of one shared block list
-- [ ] Row filters: a mandatory predicate per table, such as a tenant or region
+- [x] Row filters: a mandatory predicate per table, such as a tenant or region (in `Policy`; policy files next)
 - [ ] PyPI release
 
 ## Development

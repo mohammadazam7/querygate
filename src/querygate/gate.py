@@ -9,7 +9,7 @@ comment or odd spacing would defeat.
 from __future__ import annotations
 
 import fnmatch
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import cast
@@ -103,18 +103,29 @@ class Policy:
     ``allow`` holds table patterns such as ``"marts.*"`` or ``"public.orders"``; a table
     must match one of them. ``deny_columns`` holds column names that may never be read,
     either bare (``"ssn"``, any table) or qualified by table (``"customers.email"``).
+    ``row_filters`` maps a qualified table to a predicate every read of it must satisfy,
+    such as ``{"marts.cases": "region = 'east'"}``: the table is replaced by a filtered
+    subquery, so no part of the query can see other rows.
     """
 
     allow: frozenset[str]
     deny_columns: frozenset[str] = field(default_factory=frozenset)
     max_rows: int = 1000
     dialect: str = "duckdb"
+    row_filters: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.allow:
             raise ValueError("a policy must allow at least one table pattern")
         if self.max_rows <= 0:
             raise ValueError("max_rows must be positive")
+        for table, predicate in self.row_filters.items():
+            if "." not in table:
+                raise ValueError(f"row filter table {table!r} must be qualified with a schema")
+            try:
+                sqlglot.parse_one(predicate, dialect=self.dialect, into=exp.Condition)
+            except SqlglotError as err:
+                raise ValueError(f"row filter for {table} does not parse: {err}") from err
 
     @classmethod
     def of(
@@ -124,12 +135,14 @@ class Policy:
         deny_columns: Iterable[str] = (),
         max_rows: int = 1000,
         dialect: str = "duckdb",
+        row_filters: Mapping[str, str] | None = None,
     ) -> Policy:
         return cls(
             frozenset(a.lower() for a in allow),
             frozenset(c.lower() for c in deny_columns),
             max_rows,
             dialect,
+            {t.lower(): p for t, p in (row_filters or {}).items()},
         )
 
     def allows(self, table: str) -> bool:
@@ -240,6 +253,34 @@ def _check_columns(tree: exp.Expression, tables: tuple[str, ...], policy: Policy
         )
 
 
+def _qualified(table: exp.Table) -> str:
+    name = f"{table.db.lower()}.{table.name.lower()}"
+    return f"{table.catalog.lower()}.{name}" if table.catalog else name
+
+
+def _apply_row_filters(tree: exp.Expression, policy: Policy) -> exp.Expression:
+    """Replace each filtered table with ``(SELECT * FROM t WHERE predicate) AS alias``."""
+    if not policy.row_filters:
+        return tree
+    for table in list(tree.find_all(exp.Table)):
+        if not table.db:
+            continue  # a CTE reference; the tables inside it are rewritten themselves
+        predicate = policy.row_filters.get(_qualified(table))
+        if predicate is None:
+            continue
+        alias = table.alias or table.name
+        source = exp.Table(
+            this=table.this.copy(), db=table.args.get("db"), catalog=table.args.get("catalog")
+        )
+        inner = (
+            exp.select("*")
+            .from_(source)
+            .where(sqlglot.parse_one(predicate, dialect=policy.dialect, into=exp.Condition))
+        )
+        table.replace(inner.subquery(alias))
+    return tree
+
+
 def _limit(tree: exp.Expression, max_rows: int) -> tuple[exp.Expression, bool]:
     if isinstance(tree, exp.SetOperation):
         # Wrap it so the limit covers the whole result, not the last branch.
@@ -262,5 +303,6 @@ def check(sql: str, policy: Policy) -> Checked:
     _check_read_only(tree)
     tables = _tables(tree, policy)
     _check_columns(tree, tables, policy)
+    tree = _apply_row_filters(tree, policy)
     limited, added = _limit(tree, policy.max_rows)
     return Checked(limited.sql(dialect=policy.dialect), tables, added, policy.max_rows)

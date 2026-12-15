@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `Policy.row_filters`: a predicate per table that every read must satisfy; the table is
+  replaced by a filtered subquery so joins, CTEs and UNION branches all see only the
+  allowed rows.
 - `examples/policy-review`: a policy edit reviewed against a folder of saved reports.
 - `policy_file.access_csv`: the access check as long-form CSV, one row per query and role.
 - `policy_file.load_queries`: saved queries from a folder of `.sql` files, for the access

@@ -252,3 +252,48 @@ def test_counting_does_not_excuse_a_real_wildcard_or_a_denied_column(sql: str) -
     with pytest.raises(Refused) as refused:
         check(sql, policy)
     assert refused.value.rule is Rule.COLUMN
+
+
+EAST = Policy.of(["marts.*"], row_filters={"marts.cases": "region = 'east'"})
+
+
+def test_row_filter_wraps_the_table_and_keeps_its_name() -> None:
+    sql = check("select region, count(*) from marts.cases group by 1", EAST).sql
+    assert "FROM (SELECT * FROM marts.cases WHERE region = 'east') AS cases" in sql
+
+
+def test_row_filter_keeps_the_query_alias() -> None:
+    sql = check("select c.id from marts.cases c join marts.teams t on c.team = t.id", EAST).sql
+    assert "(SELECT * FROM marts.cases WHERE region = 'east') AS c JOIN marts.teams AS t" in sql
+
+
+def test_row_filter_reaches_ctes_and_both_union_branches() -> None:
+    cte = check("with x as (select * from marts.cases) select count(*) from x", EAST).sql
+    assert cte.count("WHERE region = 'east'") == 1
+    union = check("select id from marts.cases union all select id from marts.cases", EAST).sql
+    assert union.count("WHERE region = 'east'") == 2
+
+
+def test_tables_without_a_filter_are_untouched() -> None:
+    sql = check("select id from marts.teams", EAST).sql
+    assert "WHERE" not in sql
+
+
+def test_row_filter_runs_on_duckdb() -> None:
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    con.execute(
+        "create schema marts; create table marts.cases (id int, region varchar);"
+        "insert into marts.cases values (1, 'east'), (2, 'west'), (3, 'east')"
+    )
+    rows = con.execute(check("select id from marts.cases order by id", EAST).sql).fetchall()
+    assert rows == [(1,), (3,)]
+
+
+@pytest.mark.parametrize(
+    ("filters", "message"),
+    [({"cases": "region = 'east'"}, "qualified"), ({"marts.cases": "region = = 1"}, "parse")],
+)
+def test_bad_row_filters_are_rejected(filters: dict[str, str], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        Policy.of(["marts.*"], row_filters=filters)
