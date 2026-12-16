@@ -197,6 +197,22 @@ check("SELECT c.id FROM marts.cases c JOIN marts.teams t ON c.team = t.id", poli
 #   JOIN marts.teams AS t ON c.team = t.id LIMIT 1000
 ```
 
+In a policy file, top-level `row_filters` apply to every role and a role can add its
+own. When both name the same table they are joined with AND, so a role can narrow a
+shared filter but never lift it:
+
+```toml
+[row_filters]
+"marts.cases" = "deleted = false"
+
+[roles.east_support]
+allow = ["marts.*"]
+row_filters = { "marts.cases" = "region = 'east'" }
+```
+
+`policy_file.describe` lists each role's filters, and a policy diff reports a removed
+filter as wider, an added one as narrower, and an edited one as changed.
+
 The subquery keeps the query's alias, or the table name when there is none, so column
 references like `c.id` and `cases.id` still work. A reference written with the schema,
 such as `marts.cases.id`, does not; use the table name or an alias.
@@ -223,7 +239,7 @@ If you find a query that gets through and should not, that is a security bug: se
 - [ ] An MCP server, so any agent can be given `run_sql` behind a policy file
 - [x] Policy files with per-role allow lists (TOML, see above)
 - [ ] Function allow lists per dialect instead of one shared block list
-- [x] Row filters: a mandatory predicate per table, such as a tenant or region (in `Policy`; policy files next)
+- [x] Row filters: a mandatory predicate per table, such as a tenant or region
 - [ ] PyPI release
 
 ## Development

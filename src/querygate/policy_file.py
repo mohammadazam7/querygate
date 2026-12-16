@@ -24,6 +24,20 @@ default set of tables, so a role cannot read anything by omission. A role's
 column denied for everyone stays denied whatever a role says. ``max_rows`` and
 ``dialect`` in a role replace the default.
 
+``row_filters`` maps a schema-qualified table to a condition every read of it must
+meet. A role's filters are added to the top-level ones; when both name the same table
+the role's condition is joined to the default with AND, so a role can narrow a shared
+filter but never lift it:
+
+.. code-block:: toml
+
+    [row_filters]
+    "marts.cases" = "deleted = false"
+
+    [roles.east_support]
+    allow = ["marts.*"]
+    row_filters = { "marts.cases" = "region = 'east'" }
+
 Anything the file says that this module does not understand is an error, not a
 warning. A misspelt ``deny_colums`` that was silently ignored would be a policy that
 looks stricter than it is.
@@ -39,8 +53,8 @@ from typing import Any
 
 from querygate.gate import Policy
 
-_DEFAULT_KEYS = {"dialect", "max_rows", "deny_columns", "roles"}
-_ROLE_KEYS = {"allow", "deny_columns", "max_rows", "dialect"}
+_DEFAULT_KEYS = {"dialect", "max_rows", "deny_columns", "row_filters", "roles"}
+_ROLE_KEYS = {"allow", "deny_columns", "max_rows", "dialect", "row_filters"}
 
 
 class PolicyFileError(ValueError):
@@ -65,6 +79,21 @@ def _dialect(value: Any, where: str) -> str:
     return value
 
 
+def _filters(value: Any, where: str) -> dict[str, str]:
+    if not isinstance(value, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in value.items()
+    ):
+        raise PolicyFileError(f"{where} must map table names to non-empty conditions")
+    return {k.lower(): v for k, v in value.items()}
+
+
+def _merge_filters(default: dict[str, str], role: dict[str, str]) -> dict[str, str]:
+    merged = dict(default)
+    for table, condition in role.items():
+        merged[table] = f"({merged[table]}) AND ({condition})" if table in merged else condition
+    return merged
+
+
 def parse(text: str) -> dict[str, Policy]:
     """Every role in a policy document, by name."""
     try:
@@ -77,6 +106,7 @@ def parse(text: str) -> dict[str, Policy]:
     dialect = _dialect(document.get("dialect", "duckdb"), "dialect")
     max_rows = _rows(document.get("max_rows", 1000), "max_rows")
     denied = _strings(document.get("deny_columns", []), "deny_columns")
+    filters = _filters(document.get("row_filters", {}), "row_filters")
     roles = document.get("roles")
     if not isinstance(roles, dict) or not roles:
         raise PolicyFileError("the file defines no roles; add a [roles.<name>] table")
@@ -94,15 +124,22 @@ def parse(text: str) -> dict[str, Policy]:
         allow = _strings(role["allow"], f"{where}.allow")
         if not allow:
             raise PolicyFileError(f"{where}.allow is empty; a role must name its tables")
-        policies[name] = Policy.of(
-            allow,
-            deny_columns=[
-                *denied,
-                *_strings(role.get("deny_columns", []), f"{where}.deny_columns"),
-            ],
-            max_rows=_rows(role.get("max_rows", max_rows), f"{where}.max_rows"),
-            dialect=_dialect(role.get("dialect", dialect), f"{where}.dialect"),
-        )
+        role_filters = _filters(role.get("row_filters", {}), f"{where}.row_filters")
+        try:
+            policies[name] = Policy.of(
+                allow,
+                deny_columns=[
+                    *denied,
+                    *_strings(role.get("deny_columns", []), f"{where}.deny_columns"),
+                ],
+                max_rows=_rows(role.get("max_rows", max_rows), f"{where}.max_rows"),
+                dialect=_dialect(role.get("dialect", dialect), f"{where}.dialect"),
+                row_filters=_merge_filters(filters, role_filters),
+            )
+        except ValueError as err:
+            if isinstance(err, PolicyFileError):
+                raise
+            raise PolicyFileError(f"{where}: {err}") from None
     return policies
 
 
@@ -146,6 +183,12 @@ def describe(policies: dict[str, Policy]) -> str:
         tables = ", ".join(f"`{pattern}`" for pattern in sorted(policy.allow))
         denied = ", ".join(f"`{column}`" for column in sorted(policy.deny_columns)) or "nothing"
         lines.append(f"| {name} | {tables} | {denied} | {policy.max_rows:,} | {policy.dialect} |")
+    filtered = [n for n in sorted(policies) if policies[n].row_filters]
+    if filtered:
+        lines += ["", "| Role | Table | Rows must match |", "|---|---|---|"]
+        for name in filtered:
+            for table, condition in sorted(policies[name].row_filters.items()):
+                lines.append(f"| {name} | `{table}` | `{condition}` |")
     return "\n".join(lines) + "\n"
 
 
@@ -184,7 +227,17 @@ def changes(before: dict[str, Policy], after: dict[str, Policy]) -> list[str]:
         if new.max_rows != old.max_rows:
             target = wider if new.max_rows > old.max_rows else narrower
             target.append(f"{name} row limit {old.max_rows:,} to {new.max_rows:,}")
+        old_f, new_f = dict(old.row_filters), dict(new.row_filters)
+        for table in sorted(old_f.keys() - new_f.keys()):
+            wider.append(f"{name} rows of {table} are no longer filtered")
+        for table in sorted(new_f.keys() - old_f.keys()):
+            narrower.append(f"{name} rows of {table} must now match {new_f[table]}")
         lines += [f"wider: {line}" for line in wider] + [f"narrower: {line}" for line in narrower]
+        for table in sorted(old_f.keys() & new_f.keys()):
+            if old_f[table] != new_f[table]:
+                lines.append(
+                    f"changed: {name} row filter on {table} {old_f[table]} to {new_f[table]}"
+                )
         if new.dialect != old.dialect:
             lines.append(f"changed: {name} dialect {old.dialect} to {new.dialect}")
     return lines

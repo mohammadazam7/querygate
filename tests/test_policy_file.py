@@ -302,3 +302,67 @@ def test_the_access_csv_has_one_row_per_query_and_role() -> None:
     assert rows[1]["reason"].startswith("refused (table)") and rows[0]["reason"] == ""
     with pytest.raises(PolicyFileError, match="no queries"):
         access_csv({}, parse(DOCUMENT))
+
+
+FILTERED = """
+[row_filters]
+"marts.cases" = "deleted = false"
+
+[roles.analyst]
+allow = ["marts.*"]
+
+[roles.east]
+allow = ["marts.*"]
+row_filters = { "marts.cases" = "region = 'east'", "marts.teams" = "active" }
+"""
+
+
+def test_row_filters_default_and_role_combine_with_and() -> None:
+    policies = parse(FILTERED)
+    assert dict(policies["analyst"].row_filters) == {"marts.cases": "deleted = false"}
+    east = dict(policies["east"].row_filters)
+    assert east["marts.cases"] == "(deleted = false) AND (region = 'east')"
+    assert east["marts.teams"] == "active"
+
+
+def test_row_filters_reach_the_query() -> None:
+    from querygate import check
+
+    sql = check("select id from marts.cases", parse(FILTERED)["east"]).sql
+    assert "WHERE (deleted = FALSE) AND (region = 'east')" in sql
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ('[roles.a]\nallow = ["m.*"]\nrow_filters = ["x"]\n', "must map table names"),
+        ('[roles.a]\nallow = ["m.*"]\nrow_filters = { "cases" = "x = 1" }\n', "qualified"),
+        ('[roles.a]\nallow = ["m.*"]\nrow_filters = { "m.t" = "x = = 1" }\n', "does not parse"),
+    ],
+)
+def test_bad_row_filters(text: str, message: str) -> None:
+    with pytest.raises(PolicyFileError, match=message):
+        parse(text)
+
+
+def test_describe_lists_row_filters_only_when_there_are_some() -> None:
+    from querygate.policy_file import describe
+
+    assert "Rows must match" not in describe(parse(DOCUMENT))
+    text = describe(parse(FILTERED))
+    assert "| east | `marts.cases` | `(deleted = false) AND (region = 'east')` |" in text
+
+
+def test_changes_report_row_filters() -> None:
+    from querygate.policy_file import changes
+
+    before = parse(FILTERED)
+    lifted = parse(FILTERED.replace('"marts.teams" = "active"', '"marts.x" = "y"'))
+    lines = changes(before, lifted)
+    assert "wider: east rows of marts.teams are no longer filtered" in lines
+    assert "narrower: east rows of marts.x must now match y" in lines
+    edited = parse(FILTERED.replace("region = 'east'", "region = 'west'"))
+    assert any(
+        line.startswith("changed: east row filter on marts.cases")
+        for line in changes(before, edited)
+    )
