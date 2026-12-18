@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-18
+
+First stable release. The public API follows semantic versioning from here.
+
 ### Added
 - `Policy.row_filters`: a predicate per table that every read must satisfy; the table is
   replaced by a filtered subquery so joins, CTEs and UNION branches all see only the
