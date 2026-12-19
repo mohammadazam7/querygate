@@ -233,14 +233,20 @@ such as `marts.cases.id`, does not; use the table name or an alias.
 If you find a query that gets through and should not, that is a security bug: see
 [SECURITY.md](SECURITY.md).
 
-## Roadmap
+## Status
 
-- [x] The gate, the policy, the command line and a refusal test corpus
-- [ ] An MCP server, so any agent can be given `run_sql` behind a policy file
-- [x] Policy files with per-role allow lists (TOML, see above)
-- [ ] Function allow lists per dialect instead of one shared block list
-- [x] Row filters: a mandatory predicate per table, such as a tenant or region
-- [ ] PyPI release
+Version 1.0.0. The gate, policy files with per-role access and row filters, the
+command line, the saved-query access checks and the refusal corpus are complete and
+covered by 131 tests on Python 3.11 to 3.13. The public API (`check`, `Policy`, `Checked`,
+`Refused`, `Rule` and the `policy_file` functions) follows semantic versioning from here.
+
+Not in 1.0, and possible later:
+
+- Function allow lists per dialect instead of one shared block list
+- A PyPI release
+- An MCP server. For agents that need warehouse access over MCP today, the separate
+  project [warehouse-mcp](https://github.com/mohammadazam7/warehouse-mcp) applies the
+  same kind of read-only, column and row checks.
 
 ## Development
 
