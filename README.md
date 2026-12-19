@@ -237,7 +237,7 @@ If you find a query that gets through and should not, that is a security bug: se
 
 Version 1.0.0. The gate, policy files with per-role access and row filters, the
 command line, the saved-query access checks and the refusal corpus are complete and
-covered by 131 tests on Python 3.11 to 3.13. The public API (`check`, `Policy`, `Checked`,
+tested on Python 3.11 to 3.13 in CI. The public API (`check`, `Policy`, `Checked`,
 `Refused`, `Rule` and the `policy_file` functions) follows semantic versioning from here.
 
 Not in 1.0, and possible later:
