@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `querygate --file PATH` (`-f PATH`) reads the query from a UTF-8 file; a missing or
+  unreadable file exits 2 with a one-line message, and a query argument cannot be
+  combined with `--file`.
+
 ## [1.0.0] - 2026-12-18
 
 First stable release. The public API follows semantic versioning from here.

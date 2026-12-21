@@ -1,5 +1,6 @@
 import io
 import json
+from pathlib import Path
 
 import pytest
 
@@ -64,3 +65,86 @@ def test_a_query_still_requires_allow(capsys: pytest.CaptureFixture[str]) -> Non
     with pytest.raises(SystemExit) as exit_info:
         main(["select 1"])
     assert exit_info.value.code == 2
+
+
+@pytest.mark.parametrize("flag", ["--file", "-f"])
+def test_the_query_can_come_from_a_utf8_file(
+    flag: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "report.sql"
+    report.write_text("select id from marts.cases", encoding="utf-8")
+    assert main([flag, str(report), *ALLOW]) == 0
+    assert capsys.readouterr().out == "SELECT id FROM marts.cases LIMIT 1000\n"
+
+
+def test_a_file_keeps_non_ascii_text_intact(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "report.sql"
+    report.write_text("select '区域' as 标签 from marts.cases", encoding="utf-8")
+    assert main(["--file", str(report), *ALLOW]) == 0
+    assert capsys.readouterr().out == "SELECT '区域' AS 标签 FROM marts.cases LIMIT 1000\n"
+
+
+def test_a_refused_query_from_a_file_exits_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "report.sql"
+    report.write_text("delete from marts.cases\n", encoding="utf-8")
+    assert main(["--file", str(report), *ALLOW]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("refused [read-only]: ")
+
+
+def test_a_missing_file_exits_2_with_a_one_line_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "missing.sql"
+    assert main(["--file", str(missing), *ALLOW]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(f"querygate: cannot read {missing}: ")
+    assert len(captured.err.splitlines()) == 1
+
+
+def test_an_unreadable_file_exits_2_with_a_one_line_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--file", str(tmp_path), *ALLOW]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(f"querygate: cannot read {tmp_path}: ")
+    assert len(captured.err.splitlines()) == 1
+
+
+def test_a_file_that_is_not_utf8_exits_2_with_a_one_line_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "latin1.sql"
+    report.write_bytes(b"select '\xe9' from marts.cases")
+    assert main(["--file", str(report), *ALLOW]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(f"querygate: cannot read {report}: ")
+    assert "UTF-8" in captured.err
+    assert len(captured.err.splitlines()) == 1
+
+
+@pytest.mark.parametrize("sql", ["select 1 from marts.cases", "-"])
+def test_a_query_argument_and_a_file_together_exit_2(
+    sql: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "report.sql"
+    report.write_text("select 1 from marts.cases", encoding="utf-8")
+    with pytest.raises(SystemExit) as exit_info:
+        main([sql, "--file", str(report), *ALLOW])
+    assert exit_info.value.code == 2
+    assert "use either a query argument or --file, not both" in capsys.readouterr().err
+
+
+def test_a_query_argument_or_a_file_is_required(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main([*ALLOW])
+    assert exit_info.value.code == 2
+    assert "--file" in capsys.readouterr().err

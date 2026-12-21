@@ -10,6 +10,7 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from querygate import __version__
 from querygate.gate import RULE_DESCRIPTIONS, Policy, Refused, Rule, check
@@ -18,6 +19,12 @@ from querygate.gate import RULE_DESCRIPTIONS, Policy, Refused, Rule, check
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="querygate", description=__doc__.splitlines()[0])
     p.add_argument("sql", nargs="?", help="the query to check, or - to read it from standard input")
+    p.add_argument(
+        "-f",
+        "--file",
+        metavar="PATH",
+        help="read the query from a UTF-8 file instead of the sql argument",
+    )
     p.add_argument(
         "--allow",
         action="append",
@@ -47,11 +54,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         for rule in Rule:
             print(f"{rule.value:<{width}}  {RULE_DESCRIPTIONS[rule]}")
         return 0
-    if args.sql is None:
-        parser.error("the following arguments are required: sql")
+    if args.sql is not None and args.file is not None:
+        parser.error("use either a query argument or --file, not both")
+    if args.sql is None and args.file is None:
+        parser.error("the following arguments are required: sql or --file")
     if not args.allow:
         parser.error("the following arguments are required: --allow")
-    sql = sys.stdin.read() if args.sql == "-" else args.sql
+    if args.file is not None:
+        try:
+            sql = Path(args.file).read_text(encoding="utf-8")
+        except OSError as err:
+            reason = err.strerror or str(err)
+            print(f"querygate: cannot read {args.file}: {reason}", file=sys.stderr)
+            return 2
+        except UnicodeDecodeError as err:
+            print(
+                f"querygate: cannot read {args.file}: invalid UTF-8 at byte {err.start}",
+                file=sys.stderr,
+            )
+            return 2
+    else:
+        sql = sys.stdin.read() if args.sql == "-" else args.sql
     try:
         policy = Policy.of(
             args.allow,
