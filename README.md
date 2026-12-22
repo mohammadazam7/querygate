@@ -169,6 +169,9 @@ $ querygate "select id from marts.cases" --allow 'marts.*' --json
 {"allowed": true, "sql": "SELECT id FROM marts.cases LIMIT 1000", "tables": ["marts.cases"], "limit_added": true}
 ```
 
+Use `--file PATH` (or `-f PATH`) to read the query from a UTF-8 file; it cannot be
+combined with a query argument.
+
 Exit status is 0 when the query may run, 1 when it was refused, 2 for bad arguments, so
 it drops into a shell pipeline or a tool wrapper in any language.
 
