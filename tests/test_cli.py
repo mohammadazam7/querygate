@@ -131,6 +131,34 @@ def test_a_file_that_is_not_utf8_exits_2_with_a_one_line_message(
     assert len(captured.err.splitlines()) == 1
 
 
+def test_a_utf8_file_may_start_with_a_byte_order_mark(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "report.sql"
+    report.write_bytes(b"\xef\xbb\xbfselect id from marts.cases")
+    assert main(["--file", str(report), *ALLOW]) == 0
+    assert capsys.readouterr().out == "SELECT id FROM marts.cases LIMIT 1000\n"
+
+
+def test_a_file_path_may_contain_spaces(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    report = tmp_path / "daily reports" / "case report.sql"
+    report.parent.mkdir()
+    report.write_text("select id from marts.cases", encoding="utf-8")
+    assert main(["--file", str(report), *ALLOW]) == 0
+    assert capsys.readouterr().out == "SELECT id FROM marts.cases LIMIT 1000\n"
+
+
+def test_an_empty_file_is_refused_like_an_empty_query(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "empty.sql"
+    report.write_bytes(b"")
+    assert main(["--file", str(report), *ALLOW]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "refused [single-statement]: expected exactly one statement, got 0\n"
+
+
 @pytest.mark.parametrize("sql", ["select 1 from marts.cases", "-"])
 def test_a_query_argument_and_a_file_together_exit_2(
     sql: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -139,6 +167,17 @@ def test_a_query_argument_and_a_file_together_exit_2(
     report.write_text("select 1 from marts.cases", encoding="utf-8")
     with pytest.raises(SystemExit) as exit_info:
         main([sql, "--file", str(report), *ALLOW])
+    assert exit_info.value.code == 2
+    assert "use either a query argument or --file, not both" in capsys.readouterr().err
+
+
+def test_a_file_before_a_query_argument_is_also_rejected(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "report.sql"
+    report.write_text("select 1 from marts.cases", encoding="utf-8")
+    with pytest.raises(SystemExit) as exit_info:
+        main(["-f", str(report), "select 1 from marts.cases", *ALLOW])
     assert exit_info.value.code == 2
     assert "use either a query argument or --file, not both" in capsys.readouterr().err
 

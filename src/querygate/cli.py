@@ -62,7 +62,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("the following arguments are required: --allow")
     if args.file is not None:
         try:
-            sql = Path(args.file).read_text(encoding="utf-8")
+            sql = Path(args.file).read_text(encoding="utf-8-sig")
         except OSError as err:
             reason = err.strerror or str(err)
             print(f"querygate: cannot read {args.file}: {reason}", file=sys.stderr)
